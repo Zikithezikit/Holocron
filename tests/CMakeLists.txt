@@ -7,3 +7,5 @@ function(holocron_test name)
 endfunction()
 
 holocron_test(smoke_test holocron::wallet holocron::consensus)
+holocron_test(core_test holocron::core)
+holocron_test(crypto_test holocron::crypto)
