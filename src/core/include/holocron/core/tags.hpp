@@ -36,6 +36,16 @@ enum class Tag : unsigned char {
   Ack,
   Inbox,
   Ratchet,
+  // Tags added for secondary hashes Appendix B does not list yet (block and
+  // transaction hashing, coinbase roots, directory documents, mempool stamps,
+  // master-secret mixing). Kept in this one table; see IMPLEMENTATION.md.
+  Ms,
+  Block,
+  Txid,
+  TxRoot,
+  CoinbaseRoot,
+  Directory,
+  Stamp,
 };
 
 namespace detail {
@@ -46,7 +56,7 @@ struct TagEntry {
 };
 
 // Full tag strings, including the "holocron/v1/" prefix.
-inline constexpr std::array<TagEntry, 24> kTagTable{{
+inline constexpr std::array<TagEntry, 31> kTagTable{{
     {Tag::Sk, "holocron/v1/sk"},
     {Tag::Ak, "holocron/v1/ak"},
     {Tag::Nk, "holocron/v1/nk"},
@@ -71,6 +81,13 @@ inline constexpr std::array<TagEntry, 24> kTagTable{{
     {Tag::Ack, "holocron/v1/ack"},
     {Tag::Inbox, "holocron/v1/inbox"},
     {Tag::Ratchet, "holocron/v1/ratchet"},
+    {Tag::Ms, "holocron/v1/ms"},
+    {Tag::Block, "holocron/v1/block"},
+    {Tag::Txid, "holocron/v1/txid"},
+    {Tag::TxRoot, "holocron/v1/tx-root"},
+    {Tag::CoinbaseRoot, "holocron/v1/cb-root"},
+    {Tag::Directory, "holocron/v1/directory"},
+    {Tag::Stamp, "holocron/v1/stamp"},
 }};
 
 }  // namespace detail

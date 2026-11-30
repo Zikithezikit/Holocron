@@ -19,7 +19,7 @@ namespace {
 namespace core = holocron::core;
 
 void test_tags_unique() {
-  CHECK_EQ(core::detail::kTagTable.size(), static_cast<std::size_t>(24));
+  CHECK_EQ(core::detail::kTagTable.size(), static_cast<std::size_t>(31));
   for (std::size_t i = 0; i < core::detail::kTagTable.size(); ++i) {
     for (std::size_t j = i + 1; j < core::detail::kTagTable.size(); ++j) {
       CHECK(core::detail::kTagTable[i].text != core::detail::kTagTable[j].text);
