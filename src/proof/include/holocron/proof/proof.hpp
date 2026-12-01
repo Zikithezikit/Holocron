@@ -79,6 +79,8 @@ class ProofVerifier {
   virtual ~ProofVerifier() = default;
   ProofVerifier(const ProofVerifier&) = delete;
   ProofVerifier& operator=(const ProofVerifier&) = delete;
+  ProofVerifier(ProofVerifier&&) = delete;
+  ProofVerifier& operator=(ProofVerifier&&) = delete;
 
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
   // HOLO-PF-1: the proof must enforce every clause of the statement.
@@ -96,6 +98,8 @@ class CoinbaseVerifier {
   virtual ~CoinbaseVerifier() = default;
   CoinbaseVerifier(const CoinbaseVerifier&) = delete;
   CoinbaseVerifier& operator=(const CoinbaseVerifier&) = delete;
+  CoinbaseVerifier(CoinbaseVerifier&&) = delete;
+  CoinbaseVerifier& operator=(CoinbaseVerifier&&) = delete;
 
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
   [[nodiscard]] virtual core::Status verify(
