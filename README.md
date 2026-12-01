@@ -1,4 +1,9 @@
-# Holocron
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/holocron-lockup-white.svg">
+    <img src="assets/logo/holocron-lockup.svg" alt="Holocron" width="420">
+  </picture>
+</p>
 
 A proof-of-work cryptocurrency built for long-lived transaction privacy. The protocol is defined in
 [`docs/holocron-protocol-capability-spec-v0.1.0.pdf`](docs/holocron-protocol-capability-spec-v0.1.0.pdf).
