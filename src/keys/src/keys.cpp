@@ -15,8 +15,8 @@ namespace holocron::keys {
 namespace {
 
 using core::Byte;
-using core::ByteView;
 using core::Bytes;
+using core::ByteView;
 using core::ErrCode;
 using core::FixedBytes;
 using core::Result;
@@ -47,8 +47,7 @@ Result<MasterSecret> create_master_secret(ByteView wallet_seed) {
     return Result<MasterSecret>::err(ErrCode::CryptoFailure, "SHAKE256 length");
   }
   std::array<Byte, core::kMasterSecretBytes> fresh{};
-  const Status status =
-      crypto::random_bytes(core::MutByteView{fresh.data(), fresh.size()});
+  const Status status = crypto::random_bytes(core::MutByteView{fresh.data(), fresh.size()});
   if (!status) {
     core::secure_zero(core::MutByteView{mixed.data(), mixed.size()});
     return Result<MasterSecret>::err(status.code(), "entropy");
@@ -84,14 +83,14 @@ Result<KeyHierarchy> derive_keys(ByteView ms) {
   }
 
   KeyHierarchy keys;
-  keys.sk = core::SecretBytes{Bytes(core::view_of(sk.value()).begin(),
-                                    core::view_of(sk.value()).end())};
-  keys.ak = core::SecretBytes{Bytes(core::view_of(ak.value()).begin(),
-                                    core::view_of(ak.value()).end())};
-  keys.nk = core::SecretBytes{Bytes(core::view_of(nk.value()).begin(),
-                                    core::view_of(nk.value()).end())};
-  keys.dk_seed = core::SecretBytes{Bytes(core::view_of(dk.value()).begin(),
-                                         core::view_of(dk.value()).end())};
+  keys.sk =
+      core::SecretBytes{Bytes(core::view_of(sk.value()).begin(), core::view_of(sk.value()).end())};
+  keys.ak =
+      core::SecretBytes{Bytes(core::view_of(ak.value()).begin(), core::view_of(ak.value()).end())};
+  keys.nk =
+      core::SecretBytes{Bytes(core::view_of(nk.value()).begin(), core::view_of(nk.value()).end())};
+  keys.dk_seed =
+      core::SecretBytes{Bytes(core::view_of(dk.value()).begin(), core::view_of(dk.value()).end())};
   return Result<KeyHierarchy>::ok(std::move(keys));
 }
 
@@ -113,8 +112,8 @@ Result<DeliverySeeds> derive_delivery_seeds(ByteView dk_seed, std::uint32_t dive
 
   // HOLO-KA-7: independent KMAC invocation per KEM, each with its own tag and
   // the diversifier as the message. No seed is derived from another seed.
-  const Bytes mlkem_seed = crypto::kmac256(dk_seed, core::Tag::KemMlKem, core::view_of(d),
-                                           core::kMlKemSeedBytes);
+  const Bytes mlkem_seed =
+      crypto::kmac256(dk_seed, core::Tag::KemMlKem, core::view_of(d), core::kMlKemSeedBytes);
   const Bytes mce_seed =
       crypto::kmac256(dk_seed, core::Tag::KemMce, core::view_of(d), core::kMcelieceSeedBytes);
   const Bytes x448_seed =
@@ -263,7 +262,7 @@ Result<Address> Address::decode(ByteView bytes) {
       bytes.subspan(core::kHashBytes, core::kProviderIdBytes));
   address.inbox_token = core::fixed_from_unchecked<core::kInboxTokenBytes>(
       bytes.subspan(core::kHashBytes + core::kProviderIdBytes, core::kInboxTokenBytes));
-  return Result<Address>::ok(std::move(address));
+  return Result<Address>::ok(address);
 }
 
 FixedBytes<core::kHashBytes> record_hash(const AddressRecord& record) {

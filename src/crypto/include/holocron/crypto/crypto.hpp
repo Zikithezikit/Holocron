@@ -44,7 +44,8 @@ namespace holocron::crypto {
 [[nodiscard]] core::Status random_bytes(core::MutByteView out);
 
 // ChaCha20 under the Datacron key, zero nonce (applied one message per key).
-[[nodiscard]] core::Result<core::Bytes> chacha20_zero_nonce(core::ByteView key, core::ByteView data);
+[[nodiscard]] core::Result<core::Bytes> chacha20_zero_nonce(core::ByteView key,
+                                                            core::ByteView data);
 
 // Generic KEM interface. The Kaiburr combiner consumes three independent
 // implementations; the MacEliece leg is a separate backend so the combiner and
@@ -59,11 +60,14 @@ class Kem {
   virtual ~Kem() = default;
   Kem(const Kem&) = delete;
   Kem& operator=(const Kem&) = delete;
+  Kem(Kem&&) = delete;
+  Kem& operator=(Kem&&) = delete;
 
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
   [[nodiscard]] virtual std::size_t public_key_bytes() const noexcept = 0;
   [[nodiscard]] virtual std::size_t ciphertext_bytes() const noexcept = 0;
-  [[nodiscard]] virtual core::Result<KemEncapsulation> encapsulate(core::ByteView public_key) const = 0;
+  [[nodiscard]] virtual core::Result<KemEncapsulation> encapsulate(
+      core::ByteView public_key) const = 0;
   [[nodiscard]] virtual core::Result<core::SecretBytes> decapsulate(
       core::ByteView secret_key, core::ByteView ciphertext) const = 0;
 
@@ -81,8 +85,8 @@ struct MlKemKeyPair {
 class MlKem1024 final : public Kem {
  public:
   [[nodiscard]] static core::Result<MlKemKeyPair> keygen(core::ByteView seed);
-  [[nodiscard]] static core::Result<core::FixedBytes<core::kMlKemPublicKeyBytes>> public_key_from_secret(
-      core::ByteView secret_key);
+  [[nodiscard]] static core::Result<core::FixedBytes<core::kMlKemPublicKeyBytes>>
+  public_key_from_secret(core::ByteView secret_key);
 
   [[nodiscard]] std::string_view name() const noexcept override { return "ML-KEM-1024"; }
   [[nodiscard]] std::size_t public_key_bytes() const noexcept override {
@@ -91,9 +95,10 @@ class MlKem1024 final : public Kem {
   [[nodiscard]] std::size_t ciphertext_bytes() const noexcept override {
     return core::kMlKemCiphertextBytes;
   }
-  [[nodiscard]] core::Result<KemEncapsulation> encapsulate(core::ByteView public_key) const override;
-  [[nodiscard]] core::Result<core::SecretBytes> decapsulate(core::ByteView secret_key,
-                                                            core::ByteView ciphertext) const override;
+  [[nodiscard]] core::Result<KemEncapsulation> encapsulate(
+      core::ByteView public_key) const override;
+  [[nodiscard]] core::Result<core::SecretBytes> decapsulate(
+      core::ByteView secret_key, core::ByteView ciphertext) const override;
 };
 
 struct X448KeyPair {
@@ -107,15 +112,20 @@ class X448 final : public Kem {
   [[nodiscard]] static core::Result<core::FixedBytes<core::kX448KeyBytes>> public_key_from_secret(
       core::ByteView secret_key);
   // Raw X448 Diffie-Hellman; used by the KEM leg.
-  [[nodiscard]] static core::Result<core::SecretBytes> diffie_hellman(core::ByteView secret_key,
-                                                                    core::ByteView peer_public_key);
+  [[nodiscard]] static core::Result<core::SecretBytes> diffie_hellman(
+      core::ByteView secret_key, core::ByteView peer_public_key);
 
   [[nodiscard]] std::string_view name() const noexcept override { return "X448"; }
-  [[nodiscard]] std::size_t public_key_bytes() const noexcept override { return core::kX448KeyBytes; }
-  [[nodiscard]] std::size_t ciphertext_bytes() const noexcept override { return core::kX448KeyBytes; }
-  [[nodiscard]] core::Result<KemEncapsulation> encapsulate(core::ByteView public_key) const override;
-  [[nodiscard]] core::Result<core::SecretBytes> decapsulate(core::ByteView secret_key,
-                                                            core::ByteView ciphertext) const override;
+  [[nodiscard]] std::size_t public_key_bytes() const noexcept override {
+    return core::kX448KeyBytes;
+  }
+  [[nodiscard]] std::size_t ciphertext_bytes() const noexcept override {
+    return core::kX448KeyBytes;
+  }
+  [[nodiscard]] core::Result<KemEncapsulation> encapsulate(
+      core::ByteView public_key) const override;
+  [[nodiscard]] core::Result<core::SecretBytes> decapsulate(
+      core::ByteView secret_key, core::ByteView ciphertext) const override;
 };
 
 // FIPS 205 SLH-DSA. Release and directory signatures use the SHAKE-128s

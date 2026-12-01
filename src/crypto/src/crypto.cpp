@@ -1,17 +1,17 @@
 #include "holocron/crypto/crypto.hpp"
 
-#include <fcntl.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <unistd.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -90,11 +90,11 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
 
 [[nodiscard]] std::optional<FixedBytes<core::kHashBytes>> digest_sha3_512(
     core::Tag tag, std::initializer_list<ByteView> parts) {
-  MdCtxPtr ctx{EVP_MD_CTX_new()};
+  const MdCtxPtr ctx{EVP_MD_CTX_new()};
   if (!ctx) {
     return std::nullopt;
   }
-  MdPtr md{EVP_MD_fetch(nullptr, "SHA3-512", nullptr)};
+  const MdPtr md{EVP_MD_fetch(nullptr, "SHA3-512", nullptr)};
   if (!md || EVP_DigestInit_ex(ctx.get(), md.get(), nullptr) != 1 || !digest_tag(ctx.get(), tag)) {
     return std::nullopt;
   }
@@ -105,8 +105,7 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
   }
   std::array<unsigned char, core::kHashBytes> buffer{};
   unsigned int length = 0;
-  if (EVP_DigestFinal_ex(ctx.get(), buffer.data(), &length) != 1 ||
-      length != core::kHashBytes) {
+  if (EVP_DigestFinal_ex(ctx.get(), buffer.data(), &length) != 1 || length != core::kHashBytes) {
     return std::nullopt;
   }
   FixedBytes<core::kHashBytes> out{};
@@ -123,11 +122,11 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
   if (out_len == 0) {
     return std::nullopt;
   }
-  MdCtxPtr ctx{EVP_MD_CTX_new()};
+  const MdCtxPtr ctx{EVP_MD_CTX_new()};
   if (!ctx) {
     return std::nullopt;
   }
-  MdPtr md{EVP_MD_fetch(nullptr, "SHAKE-256", nullptr)};
+  const MdPtr md{EVP_MD_fetch(nullptr, "SHAKE-256", nullptr)};
   if (!md || EVP_DigestInit_ex(ctx.get(), md.get(), nullptr) != 1 || !digest_tag(ctx.get(), tag)) {
     return std::nullopt;
   }
@@ -151,19 +150,19 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
   if (out_len == 0) {
     return std::nullopt;
   }
-  MacPtr mac{EVP_MAC_fetch(nullptr, "KMAC-256", nullptr)};
+  const MacPtr mac{EVP_MAC_fetch(nullptr, "KMAC-256", nullptr)};
   if (!mac) {
     return std::nullopt;
   }
-  MacCtxPtr ctx{EVP_MAC_CTX_new(mac.get())};
+  const MacCtxPtr ctx{EVP_MAC_CTX_new(mac.get())};
   if (!ctx) {
     return std::nullopt;
   }
   const std::vector<unsigned char> key_copy = u8_copy(key);
-  OSSL_PARAM params[2];
+  std::array<OSSL_PARAM, 2> params{};
   params[0] = OSSL_PARAM_construct_size_t(OSSL_MAC_PARAM_SIZE, &out_len);
   params[1] = OSSL_PARAM_construct_end();
-  if (EVP_MAC_init(ctx.get(), key_copy.data(), key_copy.size(), params) != 1) {
+  if (EVP_MAC_init(ctx.get(), key_copy.data(), key_copy.size(), params.data()) != 1) {
     return std::nullopt;
   }
   if (!mac_tag(ctx.get(), tag)) {
@@ -177,8 +176,7 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
   }
   std::vector<unsigned char> buffer(out_len);
   std::size_t written = 0;
-  if (EVP_MAC_final(ctx.get(), buffer.data(), &written, buffer.size()) != 1 ||
-      written != out_len) {
+  if (EVP_MAC_final(ctx.get(), buffer.data(), &written, buffer.size()) != 1 || written != out_len) {
     return std::nullopt;
   }
   core::Bytes out = bytes_from_u8(buffer);
@@ -190,22 +188,19 @@ using PkeyCtxPtr = std::unique_ptr<EVP_PKEY_CTX, PkeyCtxDeleter>;
 // The XOR construction can only add entropy to the CSPRNG output, never remove
 // it, which is the HOLO-CR-7 requirement (never weaker than the CSPRNG alone).
 void mix_hardware_entropy(std::vector<unsigned char>& buffer) {
-  const int fd = ::open("/dev/hwrng", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-  if (fd < 0) {
+  std::ifstream device{"/dev/hwrng", std::ios::binary};
+  if (!device) {
     return;
   }
-  std::vector<unsigned char> hardware(buffer.size());
-  std::size_t total = 0;
-  while (total < hardware.size()) {
-    const ssize_t got = ::read(fd, hardware.data() + total, hardware.size() - total);
-    if (got <= 0) {
-      break;
-    }
-    total += static_cast<std::size_t>(got);
+  std::vector<char> hardware(buffer.size());
+  device.read(hardware.data(), static_cast<std::streamsize>(hardware.size()));
+  const auto read_bytes = device.gcount();
+  if (read_bytes <= 0) {
+    return;
   }
-  ::close(fd);
+  const auto total = static_cast<std::size_t>(read_bytes);
   for (std::size_t i = 0; i < total; ++i) {
-    buffer[i] = static_cast<unsigned char>(buffer[i] ^ hardware[i]);
+    buffer[i] = static_cast<unsigned char>(buffer[i] ^ static_cast<unsigned char>(hardware[i]));
   }
   OPENSSL_cleanse(hardware.data(), hardware.size());
 }
@@ -215,8 +210,8 @@ void mix_hardware_entropy(std::vector<unsigned char>& buffer) {
     return Result<PkeyPtr>::err(ErrCode::InvalidSize, "ML-KEM-1024 secret key size");
   }
   std::vector<unsigned char> copy = u8_copy(secret_key);
-  PkeyPtr key{EVP_PKEY_new_raw_private_key_ex(nullptr, "ML-KEM-1024", nullptr, copy.data(),
-                                              copy.size())};
+  PkeyPtr key{
+      EVP_PKEY_new_raw_private_key_ex(nullptr, "ML-KEM-1024", nullptr, copy.data(), copy.size())};
   OPENSSL_cleanse(copy.data(), copy.size());
   if (!key) {
     return Result<PkeyPtr>::err(ErrCode::CryptoFailure, "ML-KEM-1024 key import");
@@ -229,8 +224,8 @@ void mix_hardware_entropy(std::vector<unsigned char>& buffer) {
     return Result<PkeyPtr>::err(ErrCode::InvalidSize, "ML-KEM-1024 public key size");
   }
   std::vector<unsigned char> copy = u8_copy(public_key);
-  PkeyPtr key{EVP_PKEY_new_raw_public_key_ex(nullptr, "ML-KEM-1024", nullptr, copy.data(),
-                                             copy.size())};
+  PkeyPtr key{
+      EVP_PKEY_new_raw_public_key_ex(nullptr, "ML-KEM-1024", nullptr, copy.data(), copy.size())};
   if (!key) {
     return Result<PkeyPtr>::err(ErrCode::CryptoFailure, "ML-KEM-1024 public key import");
   }
@@ -242,8 +237,7 @@ void mix_hardware_entropy(std::vector<unsigned char>& buffer) {
     return Result<PkeyPtr>::err(ErrCode::InvalidSize, "X448 secret key size");
   }
   std::vector<unsigned char> copy = u8_copy(secret_key);
-  PkeyPtr key{
-      EVP_PKEY_new_raw_private_key_ex(nullptr, "X448", nullptr, copy.data(), copy.size())};
+  PkeyPtr key{EVP_PKEY_new_raw_private_key_ex(nullptr, "X448", nullptr, copy.data(), copy.size())};
   OPENSSL_cleanse(copy.data(), copy.size());
   if (!key) {
     return Result<PkeyPtr>::err(ErrCode::CryptoFailure, "X448 key import");
@@ -321,7 +315,8 @@ bool verify_kmac256(ByteView key, core::Tag tag, std::initializer_list<ByteView>
     return false;
   }
   // constant-time
-  const bool equal = core::bytes_equal(core::ByteView{computed->data(), computed->size()}, expected);
+  const bool equal =
+      core::bytes_equal(core::ByteView{computed->data(), computed->size()}, expected);
   return equal;
 }
 
@@ -349,7 +344,8 @@ Result<core::Bytes> chacha20_zero_nonce(ByteView key, ByteView data) {
     return Result<core::Bytes>::err(ErrCode::InvalidSize, "ChaCha20 key must be 32 bytes");
   }
   using CipherCtxDeleter = void (*)(EVP_CIPHER_CTX*);
-  std::unique_ptr<EVP_CIPHER_CTX, CipherCtxDeleter> ctx(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+  const std::unique_ptr<EVP_CIPHER_CTX, CipherCtxDeleter> ctx(EVP_CIPHER_CTX_new(),
+                                                              EVP_CIPHER_CTX_free);
   if (!ctx) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "ChaCha20 context");
   }
@@ -361,15 +357,16 @@ Result<core::Bytes> chacha20_zero_nonce(ByteView key, ByteView data) {
   }
   const std::vector<unsigned char> input = u8_copy(data);
   std::vector<unsigned char> output(data.size() + 16);
+  const std::span<unsigned char> output_view{output};
   int written = 0;
   int total = 0;
-  if (!input.empty() &&
-      EVP_EncryptUpdate(ctx.get(), output.data(), &written, input.data(),
-                        static_cast<int>(input.size())) != 1) {
+  if (!input.empty() && EVP_EncryptUpdate(ctx.get(), output_view.data(), &written, input.data(),
+                                          static_cast<int>(input.size())) != 1) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "ChaCha20 update");
   }
   total += written;
-  if (EVP_EncryptFinal_ex(ctx.get(), output.data() + total, &written) != 1) {
+  if (EVP_EncryptFinal_ex(ctx.get(), output_view.subspan(static_cast<std::size_t>(total)).data(),
+                          &written) != 1) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "ChaCha20 final");
   }
   total += written;
@@ -383,16 +380,16 @@ Result<MlKemKeyPair> MlKem1024::keygen(ByteView seed) {
   if (seed.size() != core::kMlKemSeedBytes) {
     return Result<MlKemKeyPair>::err(ErrCode::InvalidSize, "ML-KEM-1024 seed must be 64 bytes");
   }
-  PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_name(nullptr, "ML-KEM-1024", nullptr)};
+  const PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_name(nullptr, "ML-KEM-1024", nullptr)};
   if (!ctx || EVP_PKEY_keygen_init(ctx.get()) != 1) {
     return Result<MlKemKeyPair>::err(ErrCode::CryptoFailure, "ML-KEM-1024 keygen init");
   }
   std::vector<unsigned char> seed_copy = u8_copy(seed);
-  OSSL_PARAM params[2];
+  std::array<OSSL_PARAM, 2> params{};
   params[0] = OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_ML_KEM_SEED, seed_copy.data(),
                                                 seed_copy.size());
   params[1] = OSSL_PARAM_construct_end();
-  if (EVP_PKEY_CTX_set_params(ctx.get(), params) != 1) {
+  if (EVP_PKEY_CTX_set_params(ctx.get(), params.data()) != 1) {
     OPENSSL_cleanse(seed_copy.data(), seed_copy.size());
     return Result<MlKemKeyPair>::err(ErrCode::CryptoFailure, "ML-KEM-1024 seed");
   }
@@ -401,7 +398,7 @@ Result<MlKemKeyPair> MlKem1024::keygen(ByteView seed) {
     OPENSSL_cleanse(seed_copy.data(), seed_copy.size());
     return Result<MlKemKeyPair>::err(ErrCode::CryptoFailure, "ML-KEM-1024 keygen");
   }
-  PkeyPtr key{raw_key};
+  const PkeyPtr key{raw_key};
   OPENSSL_cleanse(seed_copy.data(), seed_copy.size());
 
   std::size_t public_len = 0;
@@ -441,20 +438,20 @@ Result<FixedBytes<core::kMlKemPublicKeyBytes>> MlKem1024::public_key_from_secret
   auto imported = import_mlkem_secret(secret_key);
   if (!imported) {
     return Result<FixedBytes<core::kMlKemPublicKeyBytes>>::err(imported.code(),
-                                                              imported.error().message);
+                                                               imported.error().message);
   }
   std::size_t length = 0;
   if (EVP_PKEY_get_octet_string_param(imported.value().get(), OSSL_PKEY_PARAM_PUB_KEY, nullptr, 0,
                                       &length) != 1 ||
       length != core::kMlKemPublicKeyBytes) {
     return Result<FixedBytes<core::kMlKemPublicKeyBytes>>::err(ErrCode::CryptoFailure,
-                                                              "ML-KEM-1024 public export");
+                                                               "ML-KEM-1024 public export");
   }
   std::vector<unsigned char> buffer(length);
-  if (EVP_PKEY_get_octet_string_param(imported.value().get(), OSSL_PKEY_PARAM_PUB_KEY, buffer.data(),
-                                      buffer.size(), &length) != 1) {
+  if (EVP_PKEY_get_octet_string_param(imported.value().get(), OSSL_PKEY_PARAM_PUB_KEY,
+                                      buffer.data(), buffer.size(), &length) != 1) {
     return Result<FixedBytes<core::kMlKemPublicKeyBytes>>::err(ErrCode::CryptoFailure,
-                                                              "ML-KEM-1024 public export");
+                                                               "ML-KEM-1024 public export");
   }
   FixedBytes<core::kMlKemPublicKeyBytes> out{};
   for (std::size_t i = 0; i < out.size(); ++i) {
@@ -468,7 +465,7 @@ Result<KemEncapsulation> MlKem1024::encapsulate(ByteView public_key) const {
   if (!imported) {
     return Result<KemEncapsulation>::err(imported.code(), imported.error().message);
   }
-  PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, imported.value().get(), nullptr)};
+  const PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, imported.value().get(), nullptr)};
   if (!ctx || EVP_PKEY_encapsulate_init(ctx.get(), nullptr) != 1) {
     return Result<KemEncapsulation>::err(ErrCode::CryptoFailure, "ML-KEM-1024 encaps init");
   }
@@ -485,7 +482,8 @@ Result<KemEncapsulation> MlKem1024::encapsulate(ByteView public_key) const {
                            &secret_len) != 1) {
     return Result<KemEncapsulation>::err(ErrCode::CryptoFailure, "ML-KEM-1024 encaps");
   }
-  KemEncapsulation out{bytes_from_u8(ciphertext), SecretBytes{bytes_from_u8(secret)}};
+  KemEncapsulation out{.ciphertext = bytes_from_u8(ciphertext),
+                       .shared_secret = SecretBytes{bytes_from_u8(secret)}};
   OPENSSL_cleanse(secret.data(), secret.size());
   return Result<KemEncapsulation>::ok(std::move(out));
 }
@@ -498,7 +496,7 @@ Result<SecretBytes> MlKem1024::decapsulate(ByteView secret_key, ByteView ciphert
   if (ciphertext.size() != core::kMlKemCiphertextBytes) {
     return Result<SecretBytes>::err(ErrCode::InvalidSize, "ML-KEM-1024 ciphertext size");
   }
-  PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, imported.value().get(), nullptr)};
+  const PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, imported.value().get(), nullptr)};
   if (!ctx || EVP_PKEY_decapsulate_init(ctx.get(), nullptr) != 1) {
     return Result<SecretBytes>::err(ErrCode::CryptoFailure, "ML-KEM-1024 decaps init");
   }
@@ -540,8 +538,7 @@ Result<X448KeyPair> X448::keygen(ByteView seed) {
 Result<FixedBytes<core::kX448KeyBytes>> X448::public_key_from_secret(ByteView secret_key) {
   auto imported = import_x448_secret(secret_key);
   if (!imported) {
-    return Result<FixedBytes<core::kX448KeyBytes>>::err(imported.code(),
-                                                        imported.error().message);
+    return Result<FixedBytes<core::kX448KeyBytes>>::err(imported.code(), imported.error().message);
   }
   std::vector<unsigned char> buffer(core::kX448KeyBytes);
   std::size_t length = buffer.size();
@@ -566,14 +563,13 @@ Result<SecretBytes> X448::diffie_hellman(ByteView secret_key, ByteView peer_publ
   if (!peer) {
     return Result<SecretBytes>::err(peer.code(), peer.error().message);
   }
-  PkeyCtxPtr ctx{EVP_PKEY_CTX_new(secret.value().get(), nullptr)};
+  const PkeyCtxPtr ctx{EVP_PKEY_CTX_new(secret.value().get(), nullptr)};
   if (!ctx || EVP_PKEY_derive_init(ctx.get()) != 1 ||
       EVP_PKEY_derive_set_peer(ctx.get(), peer.value().get()) != 1) {
     return Result<SecretBytes>::err(ErrCode::CryptoFailure, "X448 derive init");
   }
   std::size_t length = 0;
-  if (EVP_PKEY_derive(ctx.get(), nullptr, &length) != 1 ||
-      length != core::kX448SharedSecretBytes) {
+  if (EVP_PKEY_derive(ctx.get(), nullptr, &length) != 1 || length != core::kX448SharedSecretBytes) {
     return Result<SecretBytes>::err(ErrCode::CryptoFailure, "X448 derive size");
   }
   std::vector<unsigned char> buffer(length);
@@ -600,8 +596,8 @@ Result<KemEncapsulation> X448::encapsulate(ByteView public_key) const {
   if (!shared) {
     return Result<KemEncapsulation>::err(shared.code(), shared.error().message);
   }
-  KemEncapsulation out{core::copy_bytes(core::view_of(ephemeral.value().public_key)),
-                       std::move(shared).value()};
+  KemEncapsulation out{.ciphertext = core::copy_bytes(core::view_of(ephemeral.value().public_key)),
+                       .shared_secret = std::move(shared).value()};
   return Result<KemEncapsulation>::ok(std::move(out));
 }
 
@@ -610,7 +606,16 @@ Result<SecretBytes> X448::decapsulate(ByteView secret_key, ByteView ciphertext) 
 }
 
 Result<SlhDsaKeyPair> slh_dsa_keygen() {
-  PkeyPtr key{EVP_PKEY_Q_keygen(nullptr, nullptr, std::string(kSlhDsaParameterSet).c_str())};
+  const std::string parameter_set{kSlhDsaParameterSet};
+  const PkeyCtxPtr ctx{EVP_PKEY_CTX_new_from_name(nullptr, parameter_set.c_str(), nullptr)};
+  if (!ctx || EVP_PKEY_keygen_init(ctx.get()) != 1) {
+    return Result<SlhDsaKeyPair>::err(ErrCode::CryptoFailure, "SLH-DSA keygen init");
+  }
+  EVP_PKEY* raw_key = nullptr;
+  if (EVP_PKEY_keygen(ctx.get(), &raw_key) != 1) {
+    return Result<SlhDsaKeyPair>::err(ErrCode::CryptoFailure, "SLH-DSA keygen");
+  }
+  const PkeyPtr key{raw_key};
   if (!key) {
     return Result<SlhDsaKeyPair>::err(ErrCode::CryptoFailure, "SLH-DSA keygen");
   }
@@ -627,7 +632,8 @@ Result<SlhDsaKeyPair> slh_dsa_keygen() {
       EVP_PKEY_get_raw_private_key(key.get(), secret_key.data(), &secret_len) != 1) {
     return Result<SlhDsaKeyPair>::err(ErrCode::CryptoFailure, "SLH-DSA key export");
   }
-  SlhDsaKeyPair pair{bytes_from_u8(public_key), SecretBytes{bytes_from_u8(secret_key)}};
+  SlhDsaKeyPair pair{.public_key = bytes_from_u8(public_key),
+                     .secret_key = SecretBytes{bytes_from_u8(secret_key)}};
   OPENSSL_cleanse(secret_key.data(), secret_key.size());
   return Result<SlhDsaKeyPair>::ok(std::move(pair));
 }
@@ -637,21 +643,22 @@ Result<core::Bytes> slh_dsa_sign(ByteView secret_key, ByteView message) {
     return Result<core::Bytes>::err(ErrCode::InvalidArgument, "empty SLH-DSA input");
   }
   std::vector<unsigned char> secret_copy = u8_copy(secret_key);
-  PkeyPtr key{EVP_PKEY_new_raw_private_key_ex(nullptr, std::string(kSlhDsaParameterSet).c_str(),
-                                              nullptr, secret_copy.data(), secret_copy.size())};
+  const PkeyPtr key{
+      EVP_PKEY_new_raw_private_key_ex(nullptr, std::string(kSlhDsaParameterSet).c_str(), nullptr,
+                                      secret_copy.data(), secret_copy.size())};
   OPENSSL_cleanse(secret_copy.data(), secret_copy.size());
   if (!key) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "SLH-DSA key import");
   }
-  MdCtxPtr ctx{EVP_MD_CTX_new()};
+  const MdCtxPtr ctx{EVP_MD_CTX_new()};
   if (!ctx || EVP_DigestSignInit_ex(ctx.get(), nullptr, nullptr, nullptr, nullptr, key.get(),
                                     nullptr) != 1) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "SLH-DSA sign init");
   }
   std::vector<unsigned char> message_copy = u8_copy(message);
   std::size_t signature_len = 0;
-  if (EVP_DigestSign(ctx.get(), nullptr, &signature_len, message_copy.data(), message_copy.size()) !=
-      1) {
+  if (EVP_DigestSign(ctx.get(), nullptr, &signature_len, message_copy.data(),
+                     message_copy.size()) != 1) {
     return Result<core::Bytes>::err(ErrCode::CryptoFailure, "SLH-DSA sign size");
   }
   std::vector<unsigned char> signature(signature_len);
@@ -664,12 +671,13 @@ Result<core::Bytes> slh_dsa_sign(ByteView secret_key, ByteView message) {
 
 core::Status slh_dsa_verify(ByteView public_key, ByteView message, ByteView signature) {
   std::vector<unsigned char> public_copy = u8_copy(public_key);
-  PkeyPtr key{EVP_PKEY_new_raw_public_key_ex(nullptr, std::string(kSlhDsaParameterSet).c_str(),
-                                             nullptr, public_copy.data(), public_copy.size())};
+  const PkeyPtr key{
+      EVP_PKEY_new_raw_public_key_ex(nullptr, std::string(kSlhDsaParameterSet).c_str(), nullptr,
+                                     public_copy.data(), public_copy.size())};
   if (!key) {
     return Status{ErrCode::CryptoFailure, "SLH-DSA public key import"};
   }
-  MdCtxPtr ctx{EVP_MD_CTX_new()};
+  const MdCtxPtr ctx{EVP_MD_CTX_new()};
   if (!ctx || EVP_DigestVerifyInit_ex(ctx.get(), nullptr, nullptr, nullptr, nullptr, key.get(),
                                       nullptr) != 1) {
     return Status{ErrCode::CryptoFailure, "SLH-DSA verify init"};

@@ -38,7 +38,7 @@ enum class ErrCode : unsigned char {
 
 struct Error {
   ErrCode code{ErrCode::Ok};
-  std::string_view message{};
+  std::string_view message;
 };
 
 // Result<T> holds either a value or an Error. It is [[nodiscard]]: ignoring a
@@ -48,7 +48,7 @@ class [[nodiscard]] Result {
  public:
   static Result ok(T value) { return Result{std::move(value)}; }
   static Result err(ErrCode code, std::string_view message = {}) {
-    return Result{Error{code, message}};
+    return Result{Error{.code = code, .message = message}};
   }
 
   [[nodiscard]] bool ok() const noexcept { return std::holds_alternative<T>(value_); }
@@ -58,7 +58,7 @@ class [[nodiscard]] Result {
   [[nodiscard]] const T& value() const& { return std::get<T>(value_); }
   [[nodiscard]] T&& value() && { return std::get<T>(std::move(value_)); }
   [[nodiscard]] const Error& error() const& { return std::get<Error>(value_); }
-  [[nodiscard]] ErrCode code() const noexcept { return ok() ? ErrCode::Ok : error().code; }
+  [[nodiscard]] ErrCode code() const { return ok() ? ErrCode::Ok : error().code; }
 
  private:
   explicit Result(T value) : value_(std::in_place_index<0>, std::move(value)) {}
@@ -71,7 +71,7 @@ class [[nodiscard]] Result {
 class [[nodiscard]] Status {
  public:
   Status() noexcept = default;
-  Status(ErrCode code, std::string_view message = {}) : error_{code, message} {}
+  Status(ErrCode code, std::string_view message = {}) : error_{.code = code, .message = message} {}
   static Status success() noexcept { return Status{}; }
 
   [[nodiscard]] bool ok() const noexcept { return error_.code == ErrCode::Ok; }

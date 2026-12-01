@@ -66,34 +66,10 @@ using RankRow = std::array<std::uint64_t, core::kToeplitzCols / 64>;
 constexpr std::size_t kRankWords = core::kToeplitzCols / 64;
 static_assert(kRankWords * 64 == core::kToeplitzCols);
 
-}  // namespace
+using RankRows = std::vector<RankRow>;
 
-// HOLO-NC-1. T[i][j] = t[2047 + i - j]; the product bit is the parity of the
-// selected x bits. Fixed loops and bitwise arithmetic keep it independent of x.
-// constant-time
-FixedBytes<core::kNoteMessageBytes> toeplitz_multiply(ByteView toeplitz, ByteView x) {
-  FixedBytes<core::kNoteMessageBytes> product{};
-  if (toeplitz.size() < kToeplitzBytes || x.size() != core::kCommitmentOpeningBytes) {
-    return product;
-  }
-  for (std::size_t i = 0; i < core::kToeplitzRows; ++i) {
-    unsigned int parity = 0;
-    for (std::size_t j = 0; j < core::kToeplitzCols; ++j) {
-      const std::size_t source = core::kToeplitzCols - 1 + i - j;
-      const auto t_bit = static_cast<unsigned int>(bit_at(toeplitz, source));
-      const auto x_bit = static_cast<unsigned int>(bit_at(x, j));
-      parity ^= (t_bit & x_bit);
-    }
-    set_bit(core::view_of(product), i, parity);
-  }
-  return product;
-}
-
-bool toeplitz_full_rank(ByteView toeplitz) {
-  if (toeplitz.size() < kToeplitzBytes) {
-    return false;
-  }
-  std::vector<RankRow> rows(core::kToeplitzRows);
+[[nodiscard]] RankRows build_rank_rows(ByteView toeplitz) {
+  RankRows rows(core::kToeplitzRows);
   for (std::size_t row = 0; row < core::kToeplitzRows; ++row) {
     for (std::size_t col = 0; col < core::kToeplitzCols; ++col) {
       const std::size_t source = core::kToeplitzCols - 1 + row - col;
@@ -102,7 +78,10 @@ bool toeplitz_full_rank(ByteView toeplitz) {
       }
     }
   }
+  return rows;
+}
 
+[[nodiscard]] bool has_full_rank(RankRows rows) {
   std::size_t rank = 0;
   for (std::size_t col = 0; col < core::kToeplitzCols; ++col) {
     const std::uint64_t mask = std::uint64_t{1} << (col % 64);
@@ -130,6 +109,36 @@ bool toeplitz_full_rank(ByteView toeplitz) {
     }
   }
   return rank == rows.size();
+}
+
+}  // namespace
+
+// HOLO-NC-1. T[i][j] = t[2047 + i - j]; the product bit is the parity of the
+// selected x bits. Fixed loops and bitwise arithmetic keep it independent of x.
+// constant-time
+FixedBytes<core::kNoteMessageBytes> toeplitz_multiply(ByteView toeplitz, ByteView x) {
+  FixedBytes<core::kNoteMessageBytes> product{};
+  if (toeplitz.size() < kToeplitzBytes || x.size() != core::kCommitmentOpeningBytes) {
+    return product;
+  }
+  for (std::size_t i = 0; i < core::kToeplitzRows; ++i) {
+    unsigned int parity = 0;
+    for (std::size_t j = 0; j < core::kToeplitzCols; ++j) {
+      const std::size_t source = core::kToeplitzCols - 1 + i - j;
+      const auto t_bit = static_cast<unsigned int>(bit_at(toeplitz, source));
+      const auto x_bit = static_cast<unsigned int>(bit_at(x, j));
+      parity ^= (t_bit & x_bit);
+    }
+    set_bit(core::view_of(product), i, parity);
+  }
+  return product;
+}
+
+bool toeplitz_full_rank(ByteView toeplitz) {
+  if (toeplitz.size() < kToeplitzBytes) {
+    return false;
+  }
+  return has_full_rank(build_rank_rows(toeplitz));
 }
 
 // HOLO-NC-2.
@@ -193,14 +202,16 @@ Status verify_opening(const Note& note, const Opening& opening, const Commitment
 
   const auto computed_c = commitment_hash(opening);
   const auto computed_leaf = commitment_leaf(opening.seed, computed_c);
-  const bool seed_ok =
-      core::bytes_equal(core::view_of(opening.seed), core::view_of(commitment.seed));
-  const bool message_ok = core::bytes_equal(core::view_of(recovered), core::view_of(message));
-  const bool c_ok = core::bytes_equal(core::view_of(computed_c), core::view_of(commitment.c));
-  const bool leaf_ok =
-      core::bytes_equal(core::view_of(computed_leaf), core::view_of(commitment.leaf));
+  const auto seed_ok = static_cast<unsigned int>(
+      core::bytes_equal(core::view_of(opening.seed), core::view_of(commitment.seed)));
+  const auto message_ok = static_cast<unsigned int>(
+      core::bytes_equal(core::view_of(recovered), core::view_of(message)));
+  const auto c_ok = static_cast<unsigned int>(
+      core::bytes_equal(core::view_of(computed_c), core::view_of(commitment.c)));
+  const auto leaf_ok = static_cast<unsigned int>(
+      core::bytes_equal(core::view_of(computed_leaf), core::view_of(commitment.leaf)));
 
-  if ((seed_ok & message_ok & c_ok & leaf_ok) == false) {
+  if ((seed_ok & message_ok & c_ok & leaf_ok) == 0U) {
     return core::fail(ErrCode::InvalidProof, "note opening does not open commitment");
   }
   return Status::success();
