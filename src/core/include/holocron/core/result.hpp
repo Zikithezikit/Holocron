@@ -71,7 +71,8 @@ class [[nodiscard]] Result {
 class [[nodiscard]] Status {
  public:
   Status() noexcept = default;
-  Status(ErrCode code, std::string_view message = {}) : error_{.code = code, .message = message} {}
+  explicit Status(ErrCode code, std::string_view message = {})
+      : error_{.code = code, .message = message} {}
   static Status success() noexcept { return Status{}; }
 
   [[nodiscard]] bool ok() const noexcept { return error_.code == ErrCode::Ok; }

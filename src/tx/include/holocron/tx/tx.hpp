@@ -23,7 +23,7 @@ struct PublicInputs {
   std::uint8_t tier{0};
 };
 
-static_assert(core::kTxPublicInputBytes == 2 + 5 * core::kHashBytes + 1);
+static_assert(core::kTxPublicInputBytes == 2 + (5 * core::kHashBytes) + 1);
 
 class Transaction {
  public:

@@ -126,16 +126,18 @@ core::Result<Hash> NoteTree::root_from_path(const Hash& leaf, std::span<const Ha
 // HOLO-TR-2: roots are recorded at anchor epochs, every 32 blocks.
 core::Status AnchorTracker::record(std::uint64_t height, const Hash& root) {
   if (height % static_cast<std::uint64_t>(core::kAnchorEpochBlocks) != 0) {
-    return {core::ErrCode::InvalidArgument, "anchor height must be a multiple of the epoch length"};
+    return core::Status{core::ErrCode::InvalidArgument,
+                        "anchor height must be a multiple of the epoch length"};
   }
   if (!epochs_.empty()) {
     for (const auto& epoch : epochs_) {
       if (epoch.epoch == height) {
-        return {core::ErrCode::Duplicate, "anchor epoch already recorded"};
+        return core::Status{core::ErrCode::Duplicate, "anchor epoch already recorded"};
       }
     }
     if (height < epochs_.back().epoch) {
-      return {core::ErrCode::InvalidArgument, "anchor epochs must be recorded in increasing order"};
+      return core::Status{core::ErrCode::InvalidArgument,
+                          "anchor epochs must be recorded in increasing order"};
     }
   }
 

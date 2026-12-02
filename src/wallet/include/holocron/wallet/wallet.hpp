@@ -61,8 +61,8 @@ class IntentStore {
 };
 
 struct WalletConfig {
-  std::uint64_t release_window_seconds{6 * 60 * 60};
-  std::uint64_t max_release_lateness_seconds{60 * 60};
+  std::uint64_t release_window_seconds{21'600};
+  std::uint64_t max_release_lateness_seconds{3'600};
   std::uint64_t anchor_epoch_blocks{core::kAnchorEpochBlocks};
 };
 
@@ -109,6 +109,8 @@ class MailboxProcessor {
   virtual ~MailboxProcessor() = default;
   MailboxProcessor(const MailboxProcessor&) = delete;
   MailboxProcessor& operator=(const MailboxProcessor&) = delete;
+  MailboxProcessor(MailboxProcessor&&) = delete;
+  MailboxProcessor& operator=(MailboxProcessor&&) = delete;
 
   // Returns the number of accepted payloads. Invalid entries are counted and
   // discarded only after all fixed work has run.

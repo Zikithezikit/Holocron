@@ -1,5 +1,7 @@
 // Tests for the core vocabulary: tags, codecs, constant-time compare,
 // zeroization and the result type.
+#include "holocron/core/core.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -8,7 +10,6 @@
 
 #include "holocron/core/bytes.hpp"
 #include "holocron/core/codec.hpp"
-#include "holocron/core/core.hpp"
 #include "holocron/core/result.hpp"
 #include "holocron/core/secret.hpp"
 #include "holocron/core/tags.hpp"
@@ -110,13 +111,13 @@ void test_secret_zeroizes() {
 void test_fixed_sizes() {
   CHECK_EQ(core::kNoteMessageBytes, core::kNoteValueBytes + core::kOwnerTagBytes + core::kRhoBytes);
   CHECK_EQ(core::kCommitmentSeedBytes,
-           (core::kToeplitzRows + 7) / 8 + (core::kToeplitzBits + 7) / 8);
+           ((core::kToeplitzRows + 7) / 8) + ((core::kToeplitzBits + 7) / 8));
   CHECK_EQ(core::kTxPublicInputBytes, static_cast<std::size_t>(323));
   CHECK_EQ(core::kAddressBytes, core::kHashBytes + core::kProviderIdBytes + core::kInboxTokenBytes);
   CHECK_EQ(core::kAddressRecordBytes, static_cast<std::size_t>(1049081));
-  CHECK_EQ(core::kDatacronPayloadBytes,
-           core::kNoteValueBytes + core::kOwnerTagBytes + core::kRhoBytes +
-               core::kCommitmentSeedBytes + core::kCommitmentOpeningBytes + core::kMemoBytes + 780);
+  CHECK_EQ(core::kDatacronPayloadBytes, core::kNoteValueBytes + core::kOwnerTagBytes +
+                                            core::kRhoBytes + core::kCommitmentSeedBytes +
+                                            core::kCommitmentOpeningBytes + core::kMemoBytes + 780);
 }
 
 }  // namespace

@@ -63,6 +63,8 @@ class PacketTransport {
   virtual ~PacketTransport() = default;
   PacketTransport(const PacketTransport&) = delete;
   PacketTransport& operator=(const PacketTransport&) = delete;
+  PacketTransport(PacketTransport&&) = delete;
+  PacketTransport& operator=(PacketTransport&&) = delete;
 
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
   [[nodiscard]] virtual core::Status send(core::ByteView packet) = 0;
