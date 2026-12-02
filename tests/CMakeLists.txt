@@ -18,3 +18,8 @@ holocron_test(consensus_test holocron::consensus)
 holocron_test(delivery_test holocron::delivery)
 holocron_test(net_test holocron::net)
 holocron_test(wallet_test holocron::wallet)
+
+# The binaries are thin command-line wrappers; their module logic is covered by
+# the tests above. These check that both entry points build and dispatch.
+add_test(NAME holocrond_help COMMAND holocrond help)
+add_test(NAME holocron_wallet_help COMMAND holocron-wallet help)
