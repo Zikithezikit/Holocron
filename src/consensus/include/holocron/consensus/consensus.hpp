@@ -30,6 +30,8 @@ class PowOracle {
   virtual ~PowOracle() = default;
   PowOracle(const PowOracle&) = delete;
   PowOracle& operator=(const PowOracle&) = delete;
+  PowOracle(PowOracle&&) = delete;
+  PowOracle& operator=(PowOracle&&) = delete;
 
   [[nodiscard]] virtual std::string_view name() const noexcept = 0;
   [[nodiscard]] virtual core::Result<bool> check(core::ByteView input,
@@ -63,6 +65,10 @@ struct Block {
 
 [[nodiscard]] core::Bytes encode_header(const BlockHeader& header);
 [[nodiscard]] core::FixedBytes<core::kHashBytes> block_id(const BlockHeader& header);
+
+// Both roots hash u64_le(count) followed by the entries in the given order,
+// including for an empty list. The count prefix is an encoding choice pinned by
+// the tests; it keeps the two domains deterministic and distinct.
 [[nodiscard]] core::FixedBytes<core::kHashBytes> transaction_root(
     const std::vector<core::FixedBytes<core::kHashBytes>>& txids);
 [[nodiscard]] core::FixedBytes<core::kHashBytes> coinbase_root(
@@ -87,8 +93,9 @@ class ChainState {
   explicit ChainState(tx::FeePolicy fee_policy = {});
 
   // Validates and applies one block. All expensive verification is injected.
+  // BlockContext carries the open parameters (subsidy, clock, limits).
   // Rejecting leaves the state untouched.
-  [[nodiscard]] core::Status apply_block(const Block& block,
+  [[nodiscard]] core::Status apply_block(const Block& block, const BlockContext& context,
                                          const proof::ProofVerifier& proof_verifier,
                                          const proof::CoinbaseVerifier& coinbase_verifier,
                                          const PowOracle& pow);
@@ -106,10 +113,18 @@ class ChainState {
 
  private:
   [[nodiscard]] core::Status release_matured_coinbase();
-  [[nodiscard]] core::Status validate_transactions(const Block& block,
+  [[nodiscard]] core::Status validate_transactions(const Block& block, std::uint64_t height,
                                                    const proof::ProofVerifier& verifier,
                                                    std::uint64_t& tips_out);
-  void record_epoch_fullness(std::uint64_t block_bytes);
+  [[nodiscard]] core::Result<std::uint64_t> anchor_fee(
+      const core::FixedBytes<core::kHashBytes>& anchor) const;
+  [[nodiscard]] core::Status check_nullifier(
+      const core::FixedBytes<core::kHashBytes>& nf,
+      std::set<core::FixedBytes<core::kHashBytes>>& block_nullifiers,
+      std::vector<core::FixedBytes<core::kHashBytes>>& accepted_nullifiers) const;
+  [[nodiscard]] core::Status record_epoch_fullness(std::uint64_t block_bytes);
+  [[nodiscard]] core::Status update_epoch_fee(std::uint64_t max_block_transactions);
+  [[nodiscard]] core::Status record_anchor_epoch();
 
   std::uint64_t height_{0};
   core::FixedBytes<core::kHashBytes> tip_{};
@@ -118,6 +133,10 @@ class ChainState {
   std::set<core::FixedBytes<core::kHashBytes>> spent_;
   std::deque<CoinbaseMaturity> pending_coinbase_;
   std::map<std::uint64_t, std::uint64_t> epoch_used_bytes_;
+  // The fee is fixed once per anchor epoch; the anchor root maps back to the
+  // epoch height that recorded it so transactions pay their own epoch's fee.
+  std::map<std::uint64_t, std::uint64_t> epoch_base_fees_;
+  std::map<core::FixedBytes<core::kHashBytes>, std::uint64_t> anchor_epoch_heights_;
   tx::FeePolicy fee_policy_;
   std::uint64_t base_fee_{core::kBaseFeeFloor};
 };
@@ -145,6 +164,7 @@ class Mempool {
     std::uint8_t tier{0};
   };
 
+  [[nodiscard]] std::uint8_t lowest_tier() const;
   void evict_one();
 
   std::size_t capacity_;
